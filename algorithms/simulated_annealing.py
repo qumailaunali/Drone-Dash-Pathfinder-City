@@ -28,6 +28,8 @@ class SimulatedAnnealing(Planner):
         self.rng = random.Random(seed)
         self.T, self.t0, self.alpha, self.t_min, self.max_iter = t0, t0, alpha, t_min, max_iter
         self.iteration = self.accepted_worse = self.rejected = 0
+        self.changed, self.removed = [], []      # last tried change (for the visualisation)
+        self.last_delta, self.last_p = 0.0, 1.0
         t = time.perf_counter()
         self.current = random_route(grid, start, goal, self.rng)
         self._elapsed = time.perf_counter() - t
@@ -50,6 +52,11 @@ class SimulatedAnnealing(Planner):
         cand = reroute(self.grid, self.current, self.rng)
         c = path_cost(self.grid, cand)
         delta = c - self.cur_cost
+        old = set(self.current)
+        self.changed = [p for p in cand if p not in old]
+        new = set(cand)
+        self.removed = [p for p in self.current if p not in new]
+        self.last_delta, self.last_p = delta, (1.0 if delta <= 0 else math.exp(-delta / self.T))
         self.work += 1
         if delta <= 0:
             self.current, self.cur_cost = cand, c
@@ -84,7 +91,8 @@ class SimulatedAnnealing(Planner):
     def overlay(self):
         if self.done or self.best is None:
             return {"paths": []}
-        return {"paths": [("current", self.current), ("best", self.best)]}
+        return {"paths": [("current", self.current), ("best", self.best)],
+                "flash": self.changed, "removed": self.removed}
 
     def explain(self):
         return self.last

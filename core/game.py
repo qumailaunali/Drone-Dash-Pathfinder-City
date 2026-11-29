@@ -31,8 +31,10 @@ class Game:
         from gui.game_screen import GameScene
         from gui.settings_screen import SettingsScene
         from gui.tutorial_screen import TutorialScene
+        from gui.classroom import ClassroomScene
         self.scenes = {"menu": MainMenu(self), "game": GameScene(self),
-                       "settings": SettingsScene(self), "tutorial": TutorialScene(self)}
+                       "settings": SettingsScene(self), "tutorial": TutorialScene(self),
+                       "classroom": ClassroomScene(self)}
         self.scene = self.scenes["menu"]
         self.scene.on_enter()
         self.transition = None

@@ -271,6 +271,10 @@ class MapRenderer:
                 cr = self.cell_rect(ov["current"])
                 pygame.draw.rect(surf, PAL.INK, cr.inflate(4, 4), 4, border_radius=4)
                 pygame.draw.rect(surf, PAL.WHITE, cr.inflate(2, 2), 2, border_radius=4)
+            for n, f in ov.get("labels", {}).items():            # A*: f value inside every cell
+                txt = f"{f:g}"
+                img = font.render(txt, 2 if len(txt) <= 2 else 1, PAL.INK)
+                surf.blit(img, img.get_rect(center=self.cell_center(n)))
             if ov.get("paths"):                      # SA / GA candidate routes
                 layer = pygame.Surface((C.MAP_W, C.MAP_H), pygame.SRCALPHA)
                 style = {"population": (PAL.PINK + (120,), 3), "current": (PAL.ORANGE + (230,), 5),
@@ -284,6 +288,22 @@ class MapRenderer:
                         pygame.draw.lines(layer, PAL.INK + (255,), False, pts, w + 4)
                     pygame.draw.lines(layer, col, False, pts, w)
                 surf.blit(layer, (self.ox, self.oy))
+            blink = int(t * 6) % 2 == 0
+            for n in ov.get("removed", ()):                     # SA: piece being replaced
+                cr = self.cell_rect(n).inflate(-10, -10)
+                pygame.draw.line(surf, PAL.RED, cr.topleft, cr.bottomright, 3)
+                pygame.draw.line(surf, PAL.RED, cr.topright, cr.bottomleft, 3)
+            for n in ov.get("flash", ()):                       # SA: new piece being tried
+                if blink:
+                    pygame.draw.rect(surf, PAL.YELLOW, self.cell_rect(n).inflate(-4, -4), 3, border_radius=4)
+            for n in ov.get("mutated", ()):                     # GA: cells added by mutation
+                pygame.draw.circle(surf, PAL.PURPLE, self.cell_center(n), 5)
+                pygame.draw.circle(surf, PAL.INK, self.cell_center(n), 5, 1)
+            for n in ov.get("joins", ()):                       # GA: crossover join points
+                x, y = self.cell_center(n)
+                pts = [(x, y - 9), (x + 9, y), (x, y + 9), (x - 9, y)]
+                pygame.draw.polygon(surf, PAL.INK, pts)
+                pygame.draw.polygon(surf, PAL.WHITE, [(x, y - 6), (x + 6, y), (x, y + 6), (x - 6, y)])
         r = search.result
         if r and r.found and len(r.path) > 1:
             pts = [self.cell_center(p) for p in r.path]

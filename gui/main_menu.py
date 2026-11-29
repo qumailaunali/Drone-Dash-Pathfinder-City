@@ -17,10 +17,11 @@ class MainMenu(Scene):
         super().__init__(game)
         cx, w = C.SCREEN_W // 2, 300
         items = [("PLAY", "play", PAL.YELLOW, lambda: game.change_scene("game", new_game=True)),
+                 ("CLASSROOM", "grid", PAL.MINT, lambda: game.change_scene("classroom", return_to="menu")),
                  ("HOW TO PLAY", "help", PAL.TURQUOISE, lambda: game.change_scene("tutorial", return_to="menu")),
                  ("SETTINGS", "gear", PAL.PINK, lambda: game.change_scene("settings", return_to="menu")),
                  ("EXIT", "exit", PAL.CORAL, game.quit)]
-        self.buttons = [Button(game, (cx - w // 2, 300 + i * 72, w, 56), t, f, ic, col, scale=3)
+        self.buttons = [Button(game, (cx - w // 2, 292 + i * 57, w, 46), t, f, ic, col, scale=3)
                         for i, (t, ic, col, f) in enumerate(items)]
         self.sound_btn = Button(game, (C.SCREEN_W - 76, C.SCREEN_H - 92, 56, 52), "", self._toggle_sound, "sound", PAL.MINT)
         self.focus = 0

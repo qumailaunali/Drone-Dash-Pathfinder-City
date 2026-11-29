@@ -31,6 +31,7 @@ class GeneticAlgorithm(Planner):
         self.pop_size, self.max_gen, self.mut_rate = pop_size, generations, mutation_rate
         self.elite, self.patience = elite, patience
         self.generation = self.crossovers = self.mutations = self._stale = 0
+        self.joins, self.mutated = [], set()     # this generation's crossover points / mutated cells
         t = time.perf_counter()
         pop = []
         for _ in range(pop_size * 3):
@@ -68,6 +69,7 @@ class GeneticAlgorithm(Planner):
             return p1
         c = self.rng.choice(common)
         self.crossovers += 1
+        self.joins.append(c)
         return loop_erase(p1[:p1.index(c)] + p2[p2.index(c):])
 
     def step(self):
@@ -77,10 +79,13 @@ class GeneticAlgorithm(Planner):
         t0 = time.perf_counter()
         old_best = self.best_cost
         new = [list(p) for p in self.population[:self.elite]]
+        self.joins, self.mutated = [], set()
         while len(new) < self.pop_size:
             child = self._crossover(self._tournament(), self._tournament())
             if self.rng.random() < self.mut_rate:
+                before = set(child)
                 child = reroute(self.grid, child, self.rng)
+                self.mutated.update(p for p in child if p not in before)
                 self.mutations += 1
             new.append(child)
         self.work += self.pop_size - self.elite
@@ -107,7 +112,8 @@ class GeneticAlgorithm(Planner):
     def overlay(self):
         if self.done or self.best is None:
             return {"paths": []}
-        return {"paths": [("population", p) for p in self.population[1:10]] + [("best", self.best)]}
+        return {"paths": [("population", p) for p in self.population[1:10]] + [("best", self.best)],
+                "joins": self.joins[:12], "mutated": self.mutated}
 
     def explain(self):
         return self.last

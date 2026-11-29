@@ -261,7 +261,10 @@ class GameScene(Scene):
         def again():
             self.close_dialog()
             self.start_battle()
-        self.dialog = BattleDialog(self.game, results, fly, again, self.close_dialog)
+        def bench():
+            from gui.battle import BenchmarkDialog
+            self.dialog = BenchmarkDialog(self.game, self.close_dialog)
+        self.dialog = BattleDialog(self.game, results, fly, again, self.close_dialog, bench)
 
     def toggle_ai(self):
         self.ai_vision = not self.ai_vision
@@ -422,6 +425,8 @@ class GameScene(Scene):
                 self.toggle_grid()
             elif k == pygame.K_m:
                 self.toggle_mute()
+            elif k == pygame.K_l:
+                self.game.change_scene("classroom", return_to="game")
             elif k == pygame.K_h:
                 self.game.change_scene("tutorial", return_to="game")
             elif k == pygame.K_ESCAPE:

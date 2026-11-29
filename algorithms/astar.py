@@ -98,8 +98,9 @@ class AStar(Planner):
         return len(self.closed_set)
 
     def overlay(self):
+        labels = {n: self.g[n] + self.h(n, self.goal) for n in self.open_set | self.closed_set}
         return {"open": self.open_set, "closed": self.closed_set,
-                "current": None if self.done else self.current, "paths": []}
+                "current": None if self.done else self.current, "paths": [], "labels": labels}
 
     def explain(self):
         """Plain-English description of the last step (shown in the AI panel)."""
