@@ -21,7 +21,7 @@ MUSIC_FILE = os.path.join(MUSIC_DIR, "cloud_drift.wav")   # generated on first r
 # Window
 # --------------------------------------------------------------------------
 TITLE = "Smart Drone Delivery Planner"
-VERSION = "v0.1  PHASE 1"
+VERSION = "v0.4  A* EDITION"
 SCREEN_W, SCREEN_H = 1280, 720
 FPS = 60
 MAX_DT = 1 / 20          # clamp huge frame gaps (e.g. window drag) to keep physics stable

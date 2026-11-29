@@ -9,6 +9,7 @@ from gui.widgets import Button
 
 TITLE = "SMART DRONE"
 DEVELOPERS = ["QUMAIL AUNALI", "KIRAN ZEHRA", "MANAL MUSTAFA"]
+DEV_COLORS = [PAL.YELLOW, PAL.PINK, PAL.MINT]
 
 
 class MainMenu(Scene):
@@ -103,11 +104,37 @@ class MainMenu(Scene):
         for b in self.buttons + [self.sound_btn]:
             b.draw(surf)
         font.draw(surf, C.VERSION + "  -  AI LAB PROJECT", (16, C.SCREEN_H - 18), 2, PAL.CREAM, "midleft")
-        # developer credits
-        cr = pygame.Rect(0, 0, 660, 104); cr.center = (C.SCREEN_W // 2, 640)
-        pygame.draw.rect(surf, PAL.INK, cr.inflate(6, 6), border_radius=10)
-        pygame.draw.rect(surf, PAL.NAVY2, cr, border_radius=8)
-        font.draw(surf, "AN AI LAB PROJECT THAT FINDS AND COMPARES", (cr.centerx, cr.y + 14), 2, PAL.SKY_LIGHT, "center")
-        font.draw(surf, "THE BEST OPTIMAL PATH FOR DRONE DELIVERY", (cr.centerx, cr.y + 34), 2, PAL.SKY_LIGHT, "center")
-        font.draw(surf, "DEVELOPED BY", (cr.centerx, cr.y + 62), 2, PAL.YELLOW, "center")
-        font.draw(surf, "  -  ".join(DEVELOPERS), (cr.centerx, cr.y + 86), 2, PAL.CREAM, "center")
+        # project description under the title
+        font.draw(surf, "AN AI LAB PROJECT THAT FINDS AND COMPARES THE BEST DELIVERY PATH",
+                  (C.SCREEN_W // 2, 262), 2, PAL.NAVY, "center", shadow=PAL.WHITE)
+        self._credits(surf, t)
+
+    def _credits(self, surf, t):
+        """Three developer cards with a drone avatar each."""
+        cw, ch, gap = 204, 72, 14
+        x0 = C.SCREEN_W // 2 - (3 * cw + 2 * gap) // 2
+        y0 = 614
+        mouse = pygame.mouse.get_pos()
+        for i, (name, col) in enumerate(zip(DEVELOPERS, DEV_COLORS)):
+            first, last = name.split(" ", 1)
+            card = pygame.Rect(x0 + i * (cw + gap), y0, cw, ch)
+            lift = -6 if card.collidepoint(mouse) else int(math.sin(t * 2 + i * 1.3) * 2)
+            pygame.draw.rect(surf, PAL.INK, card.move(0, 6), border_radius=12)          # 3D lip
+            c = card.move(0, lift)
+            pygame.draw.rect(surf, PAL.INK, c, border_radius=12)
+            pygame.draw.rect(surf, sprites.shade(col, -0.2), c.inflate(-6, -6), border_radius=10)
+            pygame.draw.rect(surf, col, c.inflate(-6, -12).move(0, -3), border_radius=10)
+            pygame.draw.line(surf, sprites.shade(col, 0.5), (c.x + 14, c.y + 7), (c.right - 14, c.y + 7), 2)
+            # avatar: a little drone in the member's colour, in a round badge
+            badge = (c.x + 38, c.centery - 1)
+            pygame.draw.circle(surf, PAL.INK, badge, 27)
+            pygame.draw.circle(surf, PAL.NAVY2, badge, 24)
+            av = sprites.drone(col, 2, int(t * 30) + i, blink=(t + i) % 3.5 < 0.12, happy=True)
+            surf.blit(av, av.get_rect(center=(badge[0], badge[1] + math.sin(t * 3 + i) * 2)))
+            font.draw(surf, first, (c.x + 76, c.y + 13), 3, PAL.INK)
+            font.draw(surf, last, (c.x + 77, c.y + 41), 2, sprites.shade(col, -0.6))
+        # "DEVELOPED BY" ribbon on top of the cards
+        rib = pygame.Rect(0, 0, 200, 22); rib.center = (C.SCREEN_W // 2, 592)   # sits in the gap above the cards
+        pygame.draw.rect(surf, PAL.INK, rib.inflate(4, 4), border_radius=7)
+        pygame.draw.rect(surf, PAL.NAVY2, rib, border_radius=6)
+        font.draw(surf, "DEVELOPED BY", rib.center, 2, PAL.YELLOW, "center")
