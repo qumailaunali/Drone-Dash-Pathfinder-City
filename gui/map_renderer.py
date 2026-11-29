@@ -261,15 +261,29 @@ class MapRenderer:
                 tile.fill(col + (a,))
                 pygame.draw.rect(tile, shade(col, -0.3) + (200,), tile.get_rect(), 1)
                 self._set_tiles[name] = tile
+        ov = search.overlay()
         if show_sets:
-            for n in search.closed_set:
+            for n in ov.get("closed", ()):
                 surf.blit(self._set_tiles["closed"], (self.ox + n[1] * c, self.oy + n[0] * c))
-            for n in search.open_set:
+            for n in ov.get("open", ()):
                 surf.blit(self._set_tiles["open"], (self.ox + n[1] * c, self.oy + n[0] * c))
-            if not search.done and search.current:
-                cr = self.cell_rect(search.current)
+            if ov.get("current"):
+                cr = self.cell_rect(ov["current"])
                 pygame.draw.rect(surf, PAL.INK, cr.inflate(4, 4), 4, border_radius=4)
                 pygame.draw.rect(surf, PAL.WHITE, cr.inflate(2, 2), 2, border_radius=4)
+            if ov.get("paths"):                      # SA / GA candidate routes
+                layer = pygame.Surface((C.MAP_W, C.MAP_H), pygame.SRCALPHA)
+                style = {"population": (PAL.PINK + (120,), 3), "current": (PAL.ORANGE + (230,), 5),
+                         "best": (PAL.TURQUOISE + (255,), 5)}
+                for kind, path in ov["paths"]:
+                    if len(path) < 2:
+                        continue
+                    col, w = style[kind]
+                    pts = [(p[1] * c + c // 2, p[0] * c + c // 2) for p in path]
+                    if kind != "population":
+                        pygame.draw.lines(layer, PAL.INK + (255,), False, pts, w + 4)
+                    pygame.draw.lines(layer, col, False, pts, w)
+                surf.blit(layer, (self.ox, self.oy))
         r = search.result
         if r and r.found and len(r.path) > 1:
             pts = [self.cell_center(p) for p in r.path]

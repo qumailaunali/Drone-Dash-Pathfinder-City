@@ -19,6 +19,9 @@ def manhattan(a, b):
 
 class AStar(Planner):
     name = "A* SEARCH"
+    short = "A*"
+    anim_rate = 12          # nodes expanded per second when animated
+    battle_rate = 60
 
     def __init__(self, grid, start, goal, heuristic=manhattan):
         super().__init__()
@@ -34,6 +37,7 @@ class AStar(Planner):
         self.order = []                               # expansion order (for visualisation)
         self.current = None
         self._elapsed = 0.0
+        self.history = []
 
     def f(self, node):
         return self.g[node] + self.h(node, self.goal)
@@ -87,6 +91,15 @@ class AStar(Planner):
             cost=self.g.get(goal_node, 0.0) if goal_node else 0.0,
             nodes_explored=len(self.closed_set), explored_order=self.order,
             time_ms=self._elapsed * 1000)
+        self.history = [self.result.cost] if goal_node else []
+
+    @property
+    def work(self):
+        return len(self.closed_set)
+
+    def overlay(self):
+        return {"open": self.open_set, "closed": self.closed_set,
+                "current": None if self.done else self.current, "paths": []}
 
     def explain(self):
         """Plain-English description of the last step (shown in the AI panel)."""

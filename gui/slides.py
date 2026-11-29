@@ -31,6 +31,27 @@ SLIDES = [
         "YELLOW = WAITING, PURPLE = CHECKED, TEAL = PATH.",
         "THE GUESS NEVER OVERESTIMATES, SO THE PATH IS OPTIMAL.",
     ]),
+    ("SIMULATED ANNEALING", "sa", [
+        "START WITH A ROUGH RANDOM ROUTE, THEN KEEP CHANGING",
+        "A SMALL PIECE OF IT. BETTER? KEEP IT. WORSE? KEEP IT",
+        "ONLY SOMETIMES - LIKELY WHEN HOT, RARELY WHEN COLD.",
+        "TEMPERATURE DROPS EVERY STEP (LIKE COOLING METAL).",
+        "ORANGE = ROUTE BEING TRIED, TEAL = BEST SO FAR.",
+    ]),
+    ("GENETIC ALGORITHM", "ga", [
+        "A POPULATION OF 30 RANDOM ROUTES EVOLVES.",
+        "CHEAPEST ROUTES ARE PARENTS (SELECTION). TWO PARENTS",
+        "JOIN AT A SHARED CELL (CROSSOVER). SOME CHILDREN GET",
+        "A RANDOM CHANGE (MUTATION). REPEAT FOR GENERATIONS.",
+        "PINK = POPULATION, TEAL = FITTEST ROUTE.",
+    ]),
+    ("ALGORITHM BATTLE", "battle", [
+        "PRESS BATTLE (OR C): A*, SA AND GA SEARCH THE SAME",
+        "ROUTE ONE AFTER ANOTHER. THEN A TABLE COMPARES COST,",
+        "CELLS/ROUTES CHECKED AND TIME, AND A GRAPH SHOWS HOW",
+        "EACH ONE IMPROVED. A* IS EXACT, SA AND GA ARE CLEVER",
+        "RANDOM SEARCHES. KEYS 1-3 PICK WHICH ONE FLIES.",
+    ]),
     ("MOVING OBSTACLES", "birds", [
         "PRESS THE BIRDS BUTTON (OR B) TO TURN THEM ON.",
         "BIRDS AND OTHER DRONES BLOCK THE CELL THEY ARE IN",
@@ -46,7 +67,7 @@ SLIDES = [
         "CTRL+Z = UNDO.  PRESS E AGAIN WHEN DONE.",
     ]),
     ("HOW TO WIN", "win", [
-        "1. PRESS F - A* SEARCHES FOR THE ROUTE.",
+        "1. PICK AN ALGORITHM (1-3), PRESS F TO SEARCH.",
         "   (PRESS N TO WATCH IT ONE STEP AT A TIME)",
         "2. PRESS F AGAIN - THE DRONE FLIES THE ROUTE.",
         "3. DELIVER, THEN RETURN TO THE PAD = YOU WIN!",
@@ -167,6 +188,35 @@ class SlideDialog:
             font.draw(surf, "F = G + H", (box.centerx, box.y + 28), 3, PAL.YELLOW, "center")
             font.draw(surf, "LOWEST F", (box.centerx, box.y + 58), 2, PAL.CREAM, "center")
             font.draw(surf, "IS CHECKED FIRST", (box.centerx, box.y + 78), 2, PAL.CREAM, "center")
+        elif kind in ("sa", "ga", "battle"):
+            from gui.battle import ALGO_COLORS
+            if kind == "battle":
+                for i, key in enumerate(("A*", "SA", "GA")):
+                    b = pygame.Rect(0, 0, 150, 90)
+                    b.center = (cx - 190 + i * 190, cy + math.sin(t * 3 + i) * 6)
+                    pygame.draw.rect(surf, PAL.INK, b.move(0, 5), border_radius=12)
+                    pygame.draw.rect(surf, ALGO_COLORS[key], b, border_radius=12)
+                    font.draw(surf, key, b.center, 6, PAL.INK, "center")
+                font.draw(surf, "VS", (cx - 95, cy), 3, PAL.INK, "center")
+                font.draw(surf, "VS", (cx + 95, cy), 3, PAL.INK, "center")
+            else:
+                # a cost curve dropping over time
+                plot = pygame.Rect(cx - 280, r.y + 24, 560, 120)
+                pygame.draw.rect(surf, PAL.INK, plot.inflate(16, 16), border_radius=8)
+                col = ALGO_COLORS["SA" if kind == "sa" else "GA"]
+                n = int(min(1, (t % 4) / 3) * 60) + 2
+                pts = []
+                for i in range(n):
+                    k = i / 60
+                    noise = (math.sin(i * 1.7) * 0.15 * (1 - k)) if kind == "sa" else 0
+                    v = 0.1 + 0.85 * math.exp(-4 * k) + noise
+                    if kind == "ga":
+                        v = 0.1 + 0.85 * math.exp(-4 * (int(k * 12) / 12))      # steps per generation
+                    pts.append((plot.x + k * plot.w, plot.bottom - (1 - v) * plot.h * 0 - v * plot.h))
+                if len(pts) > 1:
+                    pygame.draw.lines(surf, col, False, pts, 3)
+                font.draw(surf, "COST", (plot.x + 6, plot.y + 4), 2, PAL.CREAM)
+                font.draw(surf, "TEMPERATURE COOLS" if kind == "sa" else "GENERATIONS", (plot.right - 6, plot.bottom - 4), 2, PAL.CREAM, "bottomright")
         elif kind == "birds":
             s = 40
             ox, oy = cx - 5 * s, cy - s

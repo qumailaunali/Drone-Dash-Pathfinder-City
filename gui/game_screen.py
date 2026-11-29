@@ -12,6 +12,8 @@ import config as C
 from config import PAL
 from core.scene import Scene
 from algorithms.astar import AStar
+from algorithms import registry
+from gui.battle import BattleDialog, ALGO_NAMES, ALGO_COLORS
 from environment.obstacles import RULES
 from environment.map_editor import MapEditor, TOOL_ORDER, TOOLS
 from simulation.simulation import Simulation
@@ -25,7 +27,6 @@ from gui.map_renderer import MapRenderer, Ambient
 
 KEYS = {pygame.K_UP: (-1, 0), pygame.K_w: (-1, 0), pygame.K_DOWN: (1, 0), pygame.K_s: (1, 0),
         pygame.K_LEFT: (0, -1), pygame.K_a: (0, -1), pygame.K_RIGHT: (0, 1), pygame.K_d: (0, 1)}
-SEARCH_SPEED = 12          # nodes expanded per second (x sim speed) - slow enough to follow
 PATH_DRAW_SPEED = 10       # route cells drawn per second
 
 
@@ -35,6 +36,7 @@ class GameScene(Scene):
         self.sim = Simulation()
         self.renderer = MapRenderer()
         self.ai_vision = True           # animate the search on the map
+        self.algo = "A*"                # selected path-finding algorithm
         self.hud = HUD(game)
         self.panel = ControlPanel(game, self)
         self.reset(sound=False)
@@ -51,6 +53,7 @@ class GameScene(Scene):
         self.route_ok = self.editor.route_exists()
         self.search, self.path_anim, self._step_acc, self.manual_steps = None, 0.0, 0.0, False
         self.dialog = None
+        self.battle = None
         self._card_close = None
         self.replans, self._retry = 0, 0.0
         self.world_t = 0.0
@@ -78,6 +81,9 @@ class GameScene(Scene):
     def hint(self):
         """One short sentence telling the player what to do next."""
         d, s = self.sim.drone, self.search
+        if self.battle:
+            b = self.battle
+            return f"ALGORITHM BATTLE {3 - len(b['queue'])}/3: {ALGO_NAMES[b['current']]} IS SEARCHING..."
         if self.editing:
             return "PAINT WITH THE MOUSE.  PRESS E (DONE) WHEN FINISHED."
         if d.state.name == "DEPLETED":
@@ -85,7 +91,9 @@ class GameScene(Scene):
         if s and not s.done:
             if self.manual_steps:
                 return "STEP MODE: PRESS N FOR THE NEXT NODE, F TO RUN AUTOMATICALLY."
-            return "A* IS SEARCHING... YELLOW = WAITING TO CHECK, PURPLE = CHECKED.  (N = STEP)"
+            return {"A*": "A* IS SEARCHING... YELLOW = WAITING TO CHECK, PURPLE = CHECKED.  (N = STEP)",
+                    "SA": "ANNEALING: ORANGE = ROUTE BEING TRIED, TEAL = BEST SO FAR.  (N = STEP)",
+                    "GA": "EVOLVING: PINK = POPULATION OF ROUTES, TEAL = FITTEST.  (N = STEP)"}[s.short]
         if s and s.done and not s.result.found:
             return "NO ROUTE EXISTS!  PRESS E TO EDIT THE MAP."
         if self._retry > 0:
@@ -104,6 +112,8 @@ class GameScene(Scene):
     def primary_state(self):
         """Label + enabled flag for the big FIND PATH / FLY button."""
         s = self.search
+        if self.battle:
+            return "BATTLE...", False
         if self.editing or self.sim.drone.state.name == "DEPLETED":
             return "FIND PATH", False
         if self.sim.autopilot:
@@ -131,7 +141,7 @@ class GameScene(Scene):
         """Ask A* for the cheapest route from the drone to its current target."""
         g = self.sim.grid
         target = g.destination if self.sim.drone.carrying else g.start
-        self.search = AStar(g, self.sim.drone.cell, target)
+        self.search = registry.make(self.algo, g, self.sim.drone.cell, target)
         self.path_anim, self._step_acc, self.manual_steps = 0.0, 0.0, False
         if not self.ai_vision:
             self.search.run()          # instant, no animation
@@ -161,7 +171,7 @@ class GameScene(Scene):
         """A moving obstacle blocks the route: run A* again from where the drone is now."""
         g = self.sim.grid
         target = g.destination if self.sim.drone.carrying else g.start
-        search = AStar(g, self.sim.drone.cell, target)
+        search = registry.make(self.algo, g, self.sim.drone.cell, target)
         search.run()                                   # instant - the drone is waiting in the air
         self.search, self.path_anim = search, float(len(search.result.path))
         self.replans += 1
@@ -169,10 +179,89 @@ class GameScene(Scene):
         if search.result.found and self.sim.follow_path(search.result.path):
             self._retry = 0.0
             self.game.audio.play("select")
-            self.popups.add(f"BLOCKED! A* RE-PLANNED (#{self.replans})", pos, PAL.ORANGE)
+            self.popups.add(f"BLOCKED! {self.algo} RE-PLANNED (#{self.replans})", pos, PAL.ORANGE)
         else:
             self._retry = 0.6                          # no gap right now - wait and try again
             self.popups.add("WAITING FOR A GAP...", pos, PAL.ORANGE)
+
+    # ---------------- algorithm choice + battle ----------------
+    def set_algo(self, key):
+        if self.battle is None:
+            self.algo = key
+            self.search = None
+
+    def cycle_algo(self):
+        self.set_algo(registry.ORDER[(registry.ORDER.index(self.algo) + 1) % 3])
+        self.popups.add(ALGO_NAMES[self.algo], self.renderer.rect.center, ALGO_COLORS[self.algo], 3)
+
+    def can_battle(self):
+        return (not self.editing and self.battle is None and self.dialog is None and not self.sim.autopilot
+                and self.sim.drone.state.name in ("LANDED", "HOVERING"))
+
+    def start_battle(self):
+        """Run A*, SA and GA one after another on the SAME start and goal, then compare."""
+        if not self.can_battle():
+            return
+        g = self.sim.grid
+        goal = g.destination if self.sim.drone.carrying else g.start
+        self.battle = {"queue": list(registry.ORDER), "results": [], "start": self.sim.drone.cell, "goal": goal}
+        self._next_battler()
+
+    def _next_battler(self):
+        b = self.battle
+        if not b["queue"]:
+            self._battle_done()
+            return
+        key = b["queue"].pop(0)
+        b["current"], b["hold"] = key, 0.0
+        self.search = registry.make(key, self.sim.grid, b["start"], b["goal"])
+        self.path_anim, self._step_acc, self.manual_steps = 0.0, 0.0, False
+        self.game.audio.play("start")
+
+    def _update_battle(self, dt):
+        b, s = self.battle, self.search
+        if not s.done:
+            self._step_acc += dt * s.battle_rate * self.game.settings["sim_speed"]
+            n, self._step_acc = int(self._step_acc), self._step_acc % 1
+            for _ in range(n):
+                s.step()
+                if s.done:
+                    break
+            return
+        if b["hold"] == 0.0:                           # just finished: record the result
+            b["results"].append({"short": s.short, "result": s.result, "history": list(s.history)})
+            pos = self.renderer.cell_center(b["goal"])
+            if s.result.found:
+                self.game.audio.play("bonus")
+                self.popups.add(f"{s.short}: COST {s.result.cost:g}", (pos[0], pos[1] - 30), ALGO_COLORS[s.short], 3)
+            else:
+                self.game.audio.play("fail")
+                self.popups.add(f"{s.short}: NO ROUTE", (pos[0], pos[1] - 30), PAL.RED, 3)
+        b["hold"] += dt
+        if s.result.found:
+            self.path_anim = min(len(s.result.path), self.path_anim + dt * 40)
+        if b["hold"] > 1.6:
+            self._next_battler()
+
+    def _battle_done(self):
+        results = self.battle["results"]
+        self.battle = None
+        self.search = None
+        self.game.audio.play("success")
+
+        def fly():
+            from gui.battle import pick_winner
+            w = pick_winner(results)
+            self.close_dialog()
+            if w:
+                self.algo = w["short"]
+                self.replans = 0
+                self.sim.follow_path(w["result"].path)
+
+        def again():
+            self.close_dialog()
+            self.start_battle()
+        self.dialog = BattleDialog(self.game, results, fly, again, self.close_dialog)
 
     def toggle_ai(self):
         self.ai_vision = not self.ai_vision
@@ -186,7 +275,8 @@ class GameScene(Scene):
             self.popups.add(f"ROUTE COST {r.cost:g}", (pos[0], pos[1] - 30), PAL.TURQUOISE)
         else:
             self.game.audio.play("fail")
-            self.popups.add("NO PATH EXISTS!", self.renderer.rect.center, PAL.RED, 3, 2.0)
+            msg = "NO PATH EXISTS!" if self.search.short == "A*" else f"{self.search.short} FOUND NO ROUTE!"
+            self.popups.add(msg, self.renderer.rect.center, PAL.RED, 3, 2.0)
 
     def _update_search(self, dt):
         s = self.search
@@ -195,7 +285,7 @@ class GameScene(Scene):
         if not s.done:
             if self.manual_steps:
                 return
-            self._step_acc += dt * SEARCH_SPEED * self.game.settings["sim_speed"]
+            self._step_acc += dt * s.anim_rate * self.game.settings["sim_speed"]
             n, self._step_acc = int(self._step_acc), self._step_acc % 1
             for _ in range(n):
                 s.step()
@@ -209,7 +299,7 @@ class GameScene(Scene):
     # ---------------- map editor ----------------
     def toggle_edit(self):
         self.editing = not self.editing
-        self.paint, self.selected, self.search = None, None, None
+        self.paint, self.selected, self.search, self.battle = None, None, None, None
         self.sim.paused = False
         self.sim.respawn_drone()          # drone waits on the pad while the city changes
         self.sim.set_dynamic(self.sim.dynamic)   # clear moving obstacles while editing
@@ -305,6 +395,13 @@ class GameScene(Scene):
                 self.toggle_edit()
             elif k == pygame.K_f:
                 self.primary_action()
+            elif k in (pygame.K_1, pygame.K_2, pygame.K_3) and not self.editing:
+                self.game.audio.play("select")
+                self.set_algo(registry.ORDER[k - pygame.K_1])
+                self.popups.add(ALGO_NAMES[self.algo], self.renderer.rect.center, ALGO_COLORS[self.algo], 3)
+            elif k == pygame.K_c:
+                self.game.audio.play("start")
+                self.start_battle()
             elif k == pygame.K_n:
                 self.step_search()
             elif k == pygame.K_b:
@@ -378,7 +475,7 @@ class GameScene(Scene):
                     self.sim.autopilot.clear()
                     self.sim.request_move(d)
                     break
-        if not self.editing:
+        if not self.editing and self.battle is None:      # the world waits during a battle
             self.sim.update(world_dt)
             if self._retry > 0 and not self.sim.paused:
                 self._retry -= world_dt
@@ -389,7 +486,9 @@ class GameScene(Scene):
         self.world_t += world_dt
         if self.game.settings["animations"] == "full":
             self.ambient.update(world_dt)
-        if not self.sim.paused:
+        if self.battle:
+            self._update_battle(dt)
+        elif not self.sim.paused:
             self._update_search(dt)
         self.fx.update(world_dt)
         self.happy = max(0.0, self.happy - dt)
@@ -539,6 +638,17 @@ class GameScene(Scene):
         surf.blit(ic, ic.get_rect(center=xr.center))
         self._card_close = xr
 
+    def _battle_banner(self, surf):
+        b = self.battle
+        key = b["current"]
+        text = f"BATTLE {3 - len(b['queue'])}/3:  {ALGO_NAMES[key]}"
+        img = font.render(text, 3, PAL.INK)
+        bar = pygame.Rect(0, 0, img.get_width() + 40, 44)
+        bar.midtop = (self.renderer.rect.centerx, self.renderer.rect.y + 10)
+        pygame.draw.rect(surf, PAL.INK, bar.inflate(6, 6), border_radius=12)
+        pygame.draw.rect(surf, ALGO_COLORS[key], bar, border_radius=10)
+        surf.blit(img, img.get_rect(center=bar.center))
+
     def _guide_bar(self, surf):
         text = self.hint()
         img = font.render(text, 2, PAL.CREAM)
@@ -559,7 +669,8 @@ class GameScene(Scene):
             self.ambient.draw_ground(surf)
             self.ambient.draw_shadows(surf)
         if self.search:
-            r.draw_search(surf, self.search, self.game.time, self.path_anim, show_sets=self.ai_vision)
+            r.draw_search(surf, self.search, self.game.time, self.path_anim,
+                          show_sets=self.ai_vision or self.battle is not None)
         if self.sim.dynamic and not self.editing:
             r.draw_hazard_cells(surf, self.sim.grid.dynamic, self.game.time)
         r.draw_markers(surf, t, self.sim.drone.carrying)
@@ -579,7 +690,8 @@ class GameScene(Scene):
             self.ambient.draw_sky(surf, t)
         self.fx.draw(surf)
         self.popups.draw(surf)
-        if self.ai_vision and self.search and self.hover in self.search.g and not self.editing:
+        if (self.ai_vision and isinstance(self.search, AStar) and self.hover in self.search.g
+                and not self.editing):
             self._fgh_tooltip(surf)
         if self.selected and not self.editing and not self.dialog:
             self._cell_card(surf)
@@ -594,6 +706,8 @@ class GameScene(Scene):
             self.dialog.draw(surf)
         else:
             self._guide_bar(surf)
+            if self.battle:
+                self._battle_banner(surf)
         surf.set_clip(None)
         self.hud.draw(surf, self.sim, self.game.time)
         self.panel.draw(surf, self.game.time)

@@ -6,12 +6,16 @@ from config import PAL
 from environment.grid import CellType
 from environment.obstacles import RULES
 from environment.map_editor import TOOL_ORDER
-from algorithms.astar import AStar
+from gui.battle import ALGO_COLORS, ALGO_NAMES
 from simulation.drone import DroneState
 from gui import font, sprites
 from gui.widgets import Button, draw_panel
 
-SEARCH_KEY = [("OPEN", PAL.YELLOW), ("CLOSED", PAL.PURPLE), ("CURRENT", PAL.WHITE), ("PATH", PAL.TURQUOISE)]
+SEARCH_KEYS = {
+    "A*": [("OPEN", PAL.YELLOW), ("CLOSED", PAL.PURPLE), ("CURRENT", PAL.WHITE), ("PATH", PAL.TURQUOISE)],
+    "SA": [("TRYING", PAL.ORANGE), ("BEST", PAL.TURQUOISE)],
+    "GA": [("ROUTES", PAL.PINK), ("BEST", PAL.TURQUOISE)],
+}
 TERRAIN_NAMES = ["PLAZA", "ROAD", "GRASS", "PARK TREE", "POND", "PAD"]
 
 
@@ -81,7 +85,9 @@ class ControlPanel:
         bw = (w - 8) // 2
         x1 = x0 + bw + 8
         s = scene
-        self.find_btn = Button(game, (x0, 166, w, 38), "FIND PATH", s.primary_action, "play", PAL.YELLOW, sound=None)
+        self.find_btn = Button(game, (x0, 166, w - 82, 38), "FIND PATH", s.primary_action, "play", PAL.YELLOW, sound=None)
+        self.algo_btn = Button(game, (x0 + w - 74, 166, 74, 38), "A*", s.cycle_algo, None, PAL.TURQUOISE, sound="select")
+        self.battle_btn = Button(game, (x0, 640, bw, 36), "BATTLE", s.start_battle, "star", PAL.ORANGE, sound="start")
         self.dyn_btn = Button(game, (C.SCREEN_W - 420, 5, 160, 30), "BIRDS OFF", s.toggle_dynamic, None, PAL.NAVY3, PAL.CREAM)
         self.music_btn = Button(game, (C.SCREEN_W - 252, 5, 44, 30), "", s.toggle_music, "music", PAL.MINT)
         self.pause_btn = Button(game, (x0, 212, bw, 38), "PAUSE", s.toggle_pause, "pause", PAL.MINT)
@@ -96,12 +102,12 @@ class ControlPanel:
             self.tool_btns[name] = Button(game, (x0 + (i % 2) * (bw + 8), 386 + (i // 2) * 32, bw, 26),
                                           f"{i + 1} {label}", lambda n=name: s.set_tool(n), None, col, tcol, sound="select")
         self.buttons = [
-            self.find_btn, self.music_btn, self.dyn_btn, self.pause_btn,
+            self.find_btn, self.algo_btn, self.battle_btn, self.music_btn, self.dyn_btn, self.pause_btn,
             Button(game, (x1, 212, bw, 38), "RESET", s.reset, "reset", PAL.CORAL),
             self.edit_btn, self.ai_btn,
             Button(game, (x0, 304, bw, 38), "HELP", s.show_welcome, "help", PAL.SKY_LIGHT),
             Button(game, (x1, 304, bw, 38), "MENU", lambda: game.change_scene("menu"), "menu", PAL.PINK),
-            Button(game, (x0, 640, w, 36), "SETTINGS", lambda: game.change_scene("settings", return_to="game"), "gear", PAL.TURQUOISE),
+            Button(game, (x1, 640, bw, 36), "SETTINGS", lambda: game.change_scene("settings", return_to="game"), None, PAL.TURQUOISE),
         ]
 
     def _active(self):
@@ -117,6 +123,10 @@ class ControlPanel:
         self.edit_btn.text, self.edit_btn.icon = ("DONE", "check") if sc.editing else ("EDIT", "grid")
         self.ai_btn.text = "AI ON" if sc.ai_vision else "AI OFF"
         self.find_btn.text, self.find_btn.enabled = sc.primary_state()
+        self.algo_btn.text = sc.algo
+        self.algo_btn.color = ALGO_COLORS[sc.algo]
+        self.algo_btn.enabled = sc.battle is None
+        self.battle_btn.enabled = sc.can_battle()
         on = sc.sim.dynamic
         self.dyn_btn.text = "BIRDS ON" if on else "BIRDS OFF"
         self.dyn_btn.color, self.dyn_btn.text_color = (PAL.ORANGE, PAL.INK) if on else (PAL.NAVY3, PAL.CREAM)
@@ -152,7 +162,7 @@ class ControlPanel:
         else:
             self._inspector(surf, pygame.Rect(x0 + 8, 352, w - 16, 126))
             self._legend(surf, pygame.Rect(x0 + 8, 486, w - 16, 146))
-        hint = "1-6 TOOLS  CTRL+Z" if sc.editing else "F GO N STEP B BIRDS"
+        hint = "1-6 TOOLS  CTRL+Z" if sc.editing else "1-3 ALGO  C BATTLE"
         font.draw(surf, hint, (x0 + 12, 690), 2, PAL.SKY_LIGHT)
 
     def _mission(self, surf, mr, t):
@@ -217,7 +227,8 @@ class ControlPanel:
         """AI BRAIN card: live statistics of the running planner + colour key."""
         search = self.scene.search
         draw_panel(surf, r, title="AI BRAIN")
-        font.draw(surf, AStar.name, (r.right - 12, r.y + 10), 2, PAL.MINT, "topright")
+        key = search.short if search else self.scene.algo
+        font.draw(surf, key, (r.right - 12, r.y + 10), 2, ALGO_COLORS[key], "topright")
         if search is None:
             status, col = "PRESS F OR N", PAL.CREAM
         elif not search.done:
@@ -227,8 +238,8 @@ class ControlPanel:
         else:
             status, col = "NO PATH EXISTS!", PAL.RED
         font.draw(surf, status, (r.x + 12, r.y + 34), 2, col)
-        rows = search.stats() if search else [(k, "-") for k in
-                                              ("CURRENT", "OPEN SET", "CLOSED SET", "PATH LENGTH", "PATH COST", "CPU TIME")]
+        rows = search.stats() if search else [("ALGO", ALGO_NAMES[self.scene.algo])] + \
+            [(k, "-") for k in ("PATH LENGTH", "PATH COST", "CPU TIME")]
         for i, (label, value) in enumerate(rows):
             y = r.y + 58 + i * 20
             font.draw(surf, label, (r.x + 12, y), 2, PAL.SKY_LIGHT)
@@ -240,7 +251,7 @@ class ControlPanel:
             font.draw(surf, formula, (r.x + 18, r.y + 208), 2, PAL.PINK)
         key_y = r.y + 238
         surf.fill(PAL.NAVY3, (r.x + 10, key_y - 8, r.w - 20, 2))
-        for i, (label, col) in enumerate(SEARCH_KEY):
+        for i, (label, col) in enumerate(SEARCH_KEYS[key]):
             x, y = r.x + 12 + (i % 2) * 116, key_y + (i // 2) * 20
             pygame.draw.rect(surf, PAL.INK, (x, y, 18, 18), border_radius=3)
             pygame.draw.rect(surf, col, (x + 2, y + 2, 14, 14), border_radius=2)

@@ -21,6 +21,9 @@ class SearchResult:
 
 class Planner:
     name = "PLANNER"
+    short = "?"
+    anim_rate = 10        # steps per second when animated in the game
+    battle_rate = 40      # steps per second in Battle mode
 
     def __init__(self):
         self.done = False
@@ -37,3 +40,11 @@ class Planner:
 
     def stats(self):
         return []
+
+    def explain(self):
+        """(headline, detail) describing the last step, for the AI panel."""
+        return "", ""
+
+    def overlay(self):
+        """What to draw on the map: {'open': set, 'closed': set, 'current': cell, 'paths': [(kind, path)]}"""
+        return {}
