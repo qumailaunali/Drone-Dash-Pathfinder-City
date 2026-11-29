@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+# personal settings (created when the game runs)
+data/
+# music is generated automatically on first run
+assets/music/*.wav
